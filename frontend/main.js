@@ -14,6 +14,7 @@ const toolsPanel = document.getElementById("tools-panel");
 const citationsPanel = document.getElementById("citations-panel");
 const readingTimeEl = document.getElementById("reading-time");
 const copyBtn = document.getElementById("copy-btn");
+const diffToggle = document.getElementById("diff-toggle");
 const submitBtn = document.getElementById("submit-btn");
 const cancelBtn = document.getElementById("cancel-btn");
 const sampleButton = document.getElementById("sample-button");
@@ -52,6 +53,7 @@ let statusTimers = [];
 let copyResetTimer = null;
 let currentMarkdown = "";
 let hasReceivedContent = false;
+let originalMarkdown = "";
 
 function resetInsights() {
   metricsEl.innerHTML = "<span class=\"empty-state\">Usage metrics will appear after a run.</span>";
@@ -199,6 +201,16 @@ if (copyBtn) {
   copyBtn.addEventListener("click", handleCopyClick);
 }
 
+if (diffToggle) {
+  diffToggle.addEventListener("change", () => {
+    if (diffToggle.checked) {
+      renderDiffView();
+    } else {
+      renderMarkdown(currentMarkdown);
+    }
+  });
+}
+
 [biasesEl, contextEl].forEach((container) => {
   if (!container) return;
   container.addEventListener("mouseover", handleHighlightEnter, true);
@@ -296,8 +308,12 @@ async function handleSubmit(event) {
   setResult("");
   delete resultEl.dataset.rawMarkdown;
   currentMarkdown = "";
+  originalMarkdown = "";
   hasReceivedContent = false;
   setCopyAvailability(false);
+  if (diffToggle) {
+    diffToggle.checked = false;
+  }
   showSkeleton();
   startStatusSequence();
   setLoading(true);
@@ -339,6 +355,7 @@ async function handleSubmit(event) {
 async function standardRequest({ url, settings, signal }) {
   const response = await makeGrokifyRequest({ url, settings, stream: false, signal });
   const data = await parseJsonResponse(response);
+  originalMarkdown = data.original || "";
   advanceToGenerationPhase();
   renderArticle(data);
 }
@@ -358,6 +375,7 @@ async function streamRequest({ url, settings, signal }) {
   let annotations = null;
   let toolResults = [];
   let doneStreaming = false;
+  let initialOriginal = null;
 
   while (true) {
     const { value, done } = await reader.read();
@@ -380,6 +398,9 @@ async function streamRequest({ url, settings, signal }) {
 
       try {
         const data = JSON.parse(payload);
+        if (data.original && initialOriginal === null) {
+          initialOriginal = data.original;
+        }
         const choice = data.choices?.[0];
         if (choice?.delta?.content) {
           appendContent(choice.delta.content);
@@ -416,6 +437,10 @@ async function streamRequest({ url, settings, signal }) {
     if (!structured) {
       renderMarkdown(finalMessage.content);
     }
+  }
+
+  if (initialOriginal !== null) {
+    originalMarkdown = initialOriginal;
   }
 
   if (usage) {
@@ -500,6 +525,7 @@ function appendContent(chunk) {
 function renderArticle(data) {
   const content = data.content ?? "";
   const structured = data.structured ?? null;
+  originalMarkdown = data.original || originalMarkdown;
   if (structured) {
     renderStructured(structured);
   } else {
@@ -640,6 +666,10 @@ function maybeRenderStructured(content) {
 }
 
 function renderMarkdown(markdown) {
+  if (diffToggle?.checked) {
+    renderDiffView();
+    return;
+  }
   hideSkeleton();
   const rawHtml = markdown ? marked.parse(markdown) : "";
   const sanitized = window.DOMPurify
@@ -737,6 +767,50 @@ function buildSkeletonMarkup() {
       <div class="skeleton-block short"></div>
     </div>
   `;
+}
+
+function renderDiffView() {
+  if (!diffToggle?.checked) {
+    renderMarkdown(currentMarkdown);
+    return;
+  }
+
+  hideSkeleton();
+  if (!originalMarkdown) {
+    resultEl.innerHTML = '<div class="empty-state">Original article unavailable for comparison.</div>';
+    return;
+  }
+
+  const dmp = new diff_match_patch();
+  const diff = dmp.diff_main(originalMarkdown, currentMarkdown || "");
+  dmp.diff_cleanupSemantic(diff);
+  const diffHtml = dmp.diff_prettyHtml(diff);
+
+  const originalHtml = marked.parse(originalMarkdown);
+  const sanitizedOriginal = window.DOMPurify
+    ? DOMPurify.sanitize(originalHtml, { USE_PROFILES: { html: true } })
+    : originalHtml;
+
+  const diffContainer = document.createElement("div");
+  diffContainer.className = "diff-container";
+  diffContainer.innerHTML = `
+    <div class="diff-pane">
+      <h3>Original article</h3>
+      <div class="diff-legend"><span class="removed"><strong>Removed</strong></span></div>
+      <div class="diff-original">${sanitizedOriginal}</div>
+    </div>
+    <div class="diff-pane">
+      <h3>Rewritten article (diff)</h3>
+      <div class="diff-legend">
+        <span class="removed"><strong>Removed</strong></span>
+        <span class="added"><strong>Added</strong></span>
+      </div>
+      <pre class="diff-output">${diffHtml}</pre>
+    </div>
+  `;
+
+  resultEl.innerHTML = "";
+  resultEl.appendChild(diffContainer);
 }
 
 function showSkeleton() {

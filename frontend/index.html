@@ -177,6 +177,11 @@
             <div class="result-actions">
               <span id="status" class="status" role="status" aria-live="polite"></span>
               <button id="copy-btn" type="button" class="copy-btn">Copy markdown</button>
+              <label class="diff-toggle">
+                <input type="checkbox" id="diff-toggle" />
+                <span class="switch" aria-hidden="true"></span>
+                <span class="label">Show comparison</span>
+              </label>
             </div>
           </header>
           <article
@@ -214,6 +219,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.9/dist/purify.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/diff_match_patch/20121119/diff_match_patch.js"></script>
     <script src="main.js" defer></script>
   </body>
 </html>

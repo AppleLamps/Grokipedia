@@ -58,6 +58,7 @@ describe("POST /api/grokify", () => {
       .expect(200);
 
     expect(response.body.content).toBe("Rewritten");
+    expect(response.body.original).toBe("# Title\nContent");
     expect(rewriteArticle).toHaveBeenCalledTimes(1);
   });
 
@@ -106,6 +107,7 @@ describe("POST /api/grokify", () => {
       .expect(200);
 
     expect(response.body.structured).toEqual(structuredPayload);
+    expect(response.body.original).toContain("# Heading");
     const options = rewriteArticle.mock.calls[0][3];
     expect(options.response_format).toBeDefined();
   });

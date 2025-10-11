@@ -485,6 +485,7 @@ app.post("/api/grokify", async (req, res) => {
       structured,
       transforms: transformsToUse,
       toolResults,
+      original: markdown,
     });
   } catch (error) {
     const message =
