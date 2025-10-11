@@ -24,7 +24,7 @@ Supporting components include rate limiting, request logging with redaction, and
 - **Structured output mode:** Requests JSON responses summarizing flagged biases, added context, and confidence notes.
 - **Web search augmentation:** Integrates OpenRouter `web` plugin / `:online` model variants for fresh citations.
 - **Tool scaffold:** Provides a `lookup_section` function call to re-fetch specific article sections if the model requests them.
-- **Frontend UX:** Advanced settings accordion with toggles for streaming, caching, web search, structured output, and sampling parameters; insights sidebar with collapsible panels (usage, biases, context, tool activity, citations); preference persistence via `localStorage`.
+- **Frontend UX:** Advanced settings accordion with toggles for streaming, caching, web search, structured output, and sampling parameters; temperature/top-p range sliders with inline tooltips; insights sidebar with collapsible panels (usage, biases, context, tool activity, citations) that highlight matching spans in the article; preference persistence via `localStorage`; skeleton loader + staged status updates; copy-to-clipboard support, reading-time estimator, and auto-generated table of contents.
 
 ## Prerequisites
 
@@ -158,14 +158,17 @@ When `stream=true`, the endpoint returns SSE chunks compatible with OpenAI respo
 
 1. Open the frontend page and paste a Wikipedia URL (or use the sample link).
 2. Optionally expand **Advanced settings** to configure streaming, caching, structured outputs, web augmentation, or sampling controls.
-3. Click **Grokify**. Progress appears in the status banner; streaming shows a “Streaming…” badge and progressively renders output.
-4. Review results and insights panels:
+3. Click **Grokify**. A skeleton preview and staged status messages (“Fetching…”, “Analyzing…”, “Generating…”) appear while the article loads; streaming shows a “Streaming…” badge with live tokens.
+4. Use the **Copy markdown** button to copy the raw rewrite once available (feedback shows “Copied!” when successful).
+5. Review results and insights panels:
    - **Usage** shows token/cost metrics.
-   - **Bias corrections** and **Added context** summarize structured findings when enabled.
+   - **Bias corrections** and **Added context** summarize structured findings; hovering/focusing these items highlights the corresponding spans in the article.
    - **Tool activity** surfaces any `lookup_section` calls.
    - **Citations** lists sources returned by OpenRouter.
 
 Frontend preferences persist in `localStorage` so recurring users keep their settings.
+
+Additional UI touches include an automatically generated table of contents for multi-section articles and an estimated reading time badge.
 
 ## Testing
 
@@ -184,6 +187,7 @@ Tests cover standard responses, structured mode, middle-out transform, tool repl
 - Prompt caching is configured with `cache_control` metadata for providers that require it.
 - Logging uses redacted outputs; suppressed during test runs.
 - See `plan.md` for the original project plan and `nextsteps.md` for enhancement roadmap (usage telemetry drilldowns, diff viewer, caching inspection, etc.).
+- Advanced settings sliders (temperature/top-p) emit live values and include CSS-only tooltips for quick parameter guidance.
 
 ## Troubleshooting
 
