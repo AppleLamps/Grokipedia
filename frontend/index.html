@@ -65,29 +65,46 @@
               </div>
 
               <div class="settings-row">
-                <label for="temperature">Temperature</label>
-                <input
-                  id="temperature"
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="2"
-                  placeholder="1.0"
-                />
+                <label for="temperature">
+                  Temperature
+                  <span class="tooltip" data-tooltip="Higher values increase creativity; lower values make outputs more deterministic.">?</span>
+                </label>
+                <div class="range-input">
+                  <input
+                    id="temperature"
+                    type="range"
+                    min="0"
+                    max="2"
+                    step="0.1"
+                    value="1"
+                    data-default="1"
+                  />
+                  <output id="temperature-value" for="temperature">1.0</output>
+                </div>
               </div>
               <div class="settings-row">
-                <label for="top-p">Top P</label>
-                <input
-                  id="top-p"
-                  type="number"
-                  step="0.05"
-                  min="0"
-                  max="1"
-                  placeholder="1.0"
-                />
+                <label for="top-p">
+                  Top P
+                  <span class="tooltip" data-tooltip="Controls nucleus sampling diversity; smaller values narrow token choices.">?</span>
+                </label>
+                <div class="range-input">
+                  <input
+                    id="top-p"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value="1"
+                    data-default="1"
+                  />
+                  <output id="top-p-value" for="top-p">1.0</output>
+                </div>
               </div>
               <div class="settings-row">
-                <label for="max-tokens">Max tokens</label>
+                <label for="max-tokens">
+                  Max tokens
+                  <span class="tooltip" data-tooltip="Upper bound on completion length (tokens ≈ words × 0.75).">?</span>
+                </label>
                 <input
                   id="max-tokens"
                   type="number"
@@ -149,10 +166,26 @@
           </div>
         </details>
       </form>
-      <p id="status" role="status"></p>
 
       <section class="layout">
-        <article id="result" class="result" data-placeholder="Paste a URL to begin."></article>
+        <div class="result-wrapper">
+          <header class="result-header">
+            <div class="result-titles">
+              <h2>Rewritten article</h2>
+              <span id="reading-time" class="reading-time" hidden>~0 min read</span>
+            </div>
+            <div class="result-actions">
+              <span id="status" class="status" role="status" aria-live="polite"></span>
+              <button id="copy-btn" type="button" class="copy-btn">Copy markdown</button>
+            </div>
+          </header>
+          <article
+            id="result"
+            class="result"
+            data-placeholder="Paste a URL to begin."
+            aria-live="polite"
+          ></article>
+        </div>
         <aside id="insights" class="insights">
           <h2>Insights</h2>
           <details id="metrics-panel" class="insight-panel" open>

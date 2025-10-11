@@ -12,6 +12,8 @@ const biasesPanel = document.getElementById("biases-panel");
 const contextPanel = document.getElementById("context-panel");
 const toolsPanel = document.getElementById("tools-panel");
 const citationsPanel = document.getElementById("citations-panel");
+const readingTimeEl = document.getElementById("reading-time");
+const copyBtn = document.getElementById("copy-btn");
 const submitBtn = document.getElementById("submit-btn");
 const cancelBtn = document.getElementById("cancel-btn");
 const sampleButton = document.getElementById("sample-button");
@@ -19,6 +21,8 @@ const urlErrorEl = document.getElementById("url-error");
 const dependentGroups = document.querySelectorAll(".dependent");
 
 const STORAGE_KEY = "grokipedia-settings-v1";
+const COPY_BUTTON_LABEL = "Copy markdown";
+const COPIED_BUTTON_LABEL = "Copied!";
 
 function statusClass(type) {
   if (!type) return "";
@@ -40,8 +44,14 @@ const maxTokensInput = document.getElementById("max-tokens");
 const webMaxInput = document.getElementById("web-max");
 const webEngineSelect = document.getElementById("web-engine");
 const webModeSelect = document.getElementById("web-mode");
+const temperatureValue = document.getElementById("temperature-value");
+const topPValue = document.getElementById("top-p-value");
 
 let activeController = null;
+let statusTimers = [];
+let copyResetTimer = null;
+let currentMarkdown = "";
+let hasReceivedContent = false;
 
 function resetInsights() {
   metricsEl.innerHTML = "<span class=\"empty-state\">Usage metrics will appear after a run.</span>";
@@ -54,6 +64,10 @@ function resetInsights() {
   if (contextPanel) contextPanel.open = true;
   if (toolsPanel) toolsPanel.open = false;
   if (citationsPanel) citationsPanel.open = true;
+  if (readingTimeEl) {
+    readingTimeEl.hidden = true;
+    readingTimeEl.textContent = "~0 min read";
+  }
 }
 
 resetInsights();
@@ -109,8 +123,14 @@ function restoreSettings() {
     webToggle.checked = Boolean(data.webSearchEnabled);
     toolingToggle.checked = Boolean(data.toolingEnabled);
 
-    temperatureInput.value = data.temperature ?? "";
-    topPInput.value = data.top_p ?? "";
+    temperatureInput.value =
+      data.temperature !== undefined && data.temperature !== ""
+        ? data.temperature
+        : temperatureInput.dataset.default ?? temperatureInput.value;
+    topPInput.value =
+      data.top_p !== undefined && data.top_p !== ""
+        ? data.top_p
+        : topPInput.dataset.default ?? topPInput.value;
     maxTokensInput.value = data.max_tokens ?? "";
     webMaxInput.value = data.web_max ?? "";
     if (data.web_engine !== undefined) {
@@ -119,6 +139,8 @@ function restoreSettings() {
     if (data.web_mode !== undefined) {
       webModeSelect.value = data.web_mode;
     }
+    updateSliderOutput(temperatureInput, temperatureValue);
+    updateSliderOutput(topPInput, topPValue);
   } catch (error) {
     console.warn("Unable to restore settings", error);
   }
@@ -141,21 +163,28 @@ function addSettingsListeners() {
     });
   });
 
-  [
-    temperatureInput,
-    topPInput,
-    maxTokensInput,
-    webMaxInput,
-    webEngineSelect,
-    webModeSelect,
-  ].forEach((control) => {
-    control.addEventListener("input", persistSettings);
-    control.addEventListener("change", persistSettings);
+  [temperatureInput, topPInput].forEach((slider) => {
+    slider.addEventListener("input", () => {
+      updateSliderOutput(
+        slider,
+        slider === temperatureInput ? temperatureValue : topPValue
+      );
+      persistSettings();
+    });
   });
+
+  [maxTokensInput, webMaxInput, webEngineSelect, webModeSelect].forEach(
+    (control) => {
+      control.addEventListener("input", persistSettings);
+      control.addEventListener("change", persistSettings);
+    }
+  );
 }
 
 restoreSettings();
 addSettingsListeners();
+updateSliderOutput(temperatureInput, temperatureValue);
+updateSliderOutput(topPInput, topPValue);
 
 if (sampleButton) {
   sampleButton.addEventListener("click", () => {
@@ -163,6 +192,21 @@ if (sampleButton) {
     urlInput.focus();
   });
 }
+
+if (copyBtn) {
+  copyBtn.textContent = COPY_BUTTON_LABEL;
+  copyBtn.disabled = true;
+  copyBtn.addEventListener("click", handleCopyClick);
+}
+
+[biasesEl, contextEl].forEach((container) => {
+  if (!container) return;
+  container.addEventListener("mouseover", handleHighlightEnter, true);
+  container.addEventListener("mouseout", handleHighlightLeave, true);
+  container.addEventListener("focusin", handleHighlightEnter, true);
+  container.addEventListener("focusout", handleHighlightLeave, true);
+  container.addEventListener("click", handleHighlightClick, true);
+});
 
 function gatherSettings() {
   const settings = {
@@ -180,10 +224,10 @@ function gatherSettings() {
     },
   };
 
-  const temperature = parseFloat(temperatureInput.value);
+  const temperature = parseSliderValue(temperatureInput);
   if (!Number.isNaN(temperature)) settings.temperature = temperature;
 
-  const topP = parseFloat(topPInput.value);
+  const topP = parseSliderValue(topPInput);
   if (!Number.isNaN(topP)) settings.top_p = topP;
 
   const maxTokens = parseInteger(maxTokensInput.value);
@@ -196,6 +240,33 @@ function parseInteger(value) {
   if (!value) return NaN;
   const parsed = parseInt(value, 10);
   return Number.isNaN(parsed) ? NaN : parsed;
+}
+
+function parseSliderValue(slider) {
+  if (!slider) return NaN;
+  const value = parseFloat(slider.value);
+  if (Number.isNaN(value)) return NaN;
+  const defaultValue = parseFloat(slider.dataset.default ?? "NaN");
+  if (!Number.isNaN(defaultValue) && Math.abs(value - defaultValue) < 0.0001) {
+    return NaN;
+  }
+  return value;
+}
+
+function formatSliderValue(slider) {
+  if (!slider) return "";
+  const step = slider.step || "1";
+  const decimals = step.includes(".") ? step.split(".")[1].length : 0;
+  const numeric = Number(slider.value);
+  if (Number.isNaN(numeric)) {
+    return slider.value || "";
+  }
+  return numeric.toFixed(decimals);
+}
+
+function updateSliderOutput(slider, output) {
+  if (!slider || !output) return;
+  output.textContent = formatSliderValue(slider);
 }
 
 async function handleSubmit(event) {
@@ -222,9 +293,13 @@ async function handleSubmit(event) {
   showUrlError("");
 
   resetInsights();
-  setStatus("Rewriting article…", "info");
   setResult("");
-  delete resultEl.dataset.rawStream;
+  delete resultEl.dataset.rawMarkdown;
+  currentMarkdown = "";
+  hasReceivedContent = false;
+  setCopyAvailability(false);
+  showSkeleton();
+  startStatusSequence();
   setLoading(true);
   resultEl.classList.remove("streaming");
 
@@ -240,9 +315,12 @@ async function handleSubmit(event) {
     } else {
       await standardRequest({ url, settings, signal: controller.signal });
     }
+    clearStatusTimers();
     setStatus("Rewriting complete", "success");
   } catch (error) {
+    hideSkeleton();
     if (controller.signal.aborted) {
+      clearStatusTimers();
       setStatus("Request cancelled.", "info");
     } else {
       console.error(error);
@@ -252,6 +330,7 @@ async function handleSubmit(event) {
     if (activeController === controller) {
       activeController = null;
     }
+    clearStatusTimers();
     setLoading(false);
     resultEl.classList.remove("streaming");
   }
@@ -260,6 +339,7 @@ async function handleSubmit(event) {
 async function standardRequest({ url, settings, signal }) {
   const response = await makeGrokifyRequest({ url, settings, stream: false, signal });
   const data = await parseJsonResponse(response);
+  advanceToGenerationPhase();
   renderArticle(data);
 }
 
@@ -407,10 +487,14 @@ function parseSSEEvent(eventText) {
 }
 
 function appendContent(chunk) {
-  const existing = resultEl.dataset.rawStream || "";
+  if (!chunk) return;
+  const existing = resultEl.dataset.rawMarkdown || "";
   const updated = existing + chunk;
-  resultEl.dataset.rawStream = updated;
+  resultEl.dataset.rawMarkdown = updated;
+  currentMarkdown = updated;
+  advanceToGenerationPhase();
   renderMarkdown(updated);
+  setCopyAvailability(Boolean(updated.trim()));
 }
 
 function renderArticle(data) {
@@ -437,16 +521,30 @@ function renderStructured(structured) {
   const markdown = structured.rewritten_markdown || structured.content || "";
   renderMarkdown(markdown);
 
-  if (Array.isArray(structured.flagged_biases) && structured.flagged_biases.length) {
-    biasesEl.innerHTML = renderList("Flagged biases", structured.flagged_biases);
+  const biasEntries = Array.isArray(structured.flagged_biases)
+    ? structured.flagged_biases.map((text, index) => ({
+        id: `highlight-bias-${index}`,
+        text,
+      }))
+    : [];
+
+  const contextEntries = Array.isArray(structured.missing_context)
+    ? structured.missing_context.map((text, index) => ({
+        id: `highlight-context-${index}`,
+        text,
+      }))
+    : [];
+
+  if (biasEntries.length) {
+    biasesEl.innerHTML = renderHighlightList("Flagged biases", biasEntries);
     if (biasesPanel) biasesPanel.open = true;
   } else {
     biasesEl.innerHTML = "<span class=\"empty-state\">No biases flagged.</span>";
     if (biasesPanel) biasesPanel.open = false;
   }
 
-  if (Array.isArray(structured.missing_context) && structured.missing_context.length) {
-    contextEl.innerHTML = renderList("Added context", structured.missing_context);
+  if (contextEntries.length) {
+    contextEl.innerHTML = renderHighlightList("Added context", contextEntries);
     if (contextPanel) contextPanel.open = true;
   } else {
     contextEl.innerHTML = "<span class=\"empty-state\">No additional context noted.</span>";
@@ -457,6 +555,8 @@ function renderStructured(structured) {
     contextEl.innerHTML += `<p><strong>Confidence notes:</strong> ${structured.confidence_notes}</p>`;
     if (contextPanel) contextPanel.open = true;
   }
+
+  applyHighlights([...biasEntries, ...contextEntries]);
 }
 
 function renderUsage(usage) {
@@ -528,11 +628,6 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;");
 }
 
-function renderList(title, items) {
-  const list = items.map((item) => `<li>${item}</li>`).join("");
-  return `<h3>${title}</h3><ul>${list}</ul>`;
-}
-
 function maybeRenderStructured(content) {
   try {
     const parsed = JSON.parse(content);
@@ -545,11 +640,17 @@ function maybeRenderStructured(content) {
 }
 
 function renderMarkdown(markdown) {
+  hideSkeleton();
   const rawHtml = markdown ? marked.parse(markdown) : "";
   const sanitized = window.DOMPurify
     ? DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } })
     : rawHtml;
   resultEl.innerHTML = sanitized;
+  resultEl.dataset.rawMarkdown = markdown || "";
+  currentMarkdown = markdown || "";
+  updateReadingTime(markdown || "");
+  generateTableOfContents();
+  setCopyAvailability(Boolean((markdown || "").trim()));
 }
 
 function setStatus(message, type = "") {
@@ -579,6 +680,8 @@ cancelBtn.addEventListener("click", () => {
     activeController.abort();
     activeController = null;
     setStatus("Request cancelled.", "info");
+    clearStatusTimers();
+    hideSkeleton();
     resultEl.classList.remove("streaming");
     setLoading(false);
   }
@@ -596,3 +699,240 @@ urlInput.addEventListener("input", () => {
 });
 
 form.addEventListener("submit", handleSubmit);
+
+function setCopyAvailability(enabled) {
+  if (!copyBtn) return;
+  copyBtn.disabled = !enabled;
+  if (!enabled) {
+    copyBtn.textContent = COPY_BUTTON_LABEL;
+  }
+}
+
+async function handleCopyClick() {
+  if (!copyBtn || !currentMarkdown) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      throw new Error("Clipboard API not available");
+    }
+    await navigator.clipboard.writeText(currentMarkdown);
+    copyBtn.textContent = COPIED_BUTTON_LABEL;
+    clearTimeout(copyResetTimer);
+    copyResetTimer = setTimeout(() => {
+      copyBtn.textContent = COPY_BUTTON_LABEL;
+    }, 2000);
+  } catch (error) {
+    console.error("Clipboard copy failed", error);
+    setStatus("Copy to clipboard failed. Please try again.", "error");
+  }
+}
+
+function buildSkeletonMarkup() {
+  return `
+    <div class="loading-skeleton">
+      <div class="skeleton-block title"></div>
+      <div class="skeleton-block wide"></div>
+      <div class="skeleton-block medium"></div>
+      <div class="skeleton-block wide"></div>
+      <div class="skeleton-block medium"></div>
+      <div class="skeleton-block short"></div>
+    </div>
+  `;
+}
+
+function showSkeleton() {
+  if (resultEl.dataset.skeleton === "true") return;
+  resultEl.dataset.skeleton = "true";
+  resultEl.classList.add("result-loading");
+  resultEl.innerHTML = buildSkeletonMarkup();
+}
+
+function hideSkeleton() {
+  if (resultEl.dataset.skeleton !== "true") return;
+  delete resultEl.dataset.skeleton;
+  resultEl.classList.remove("result-loading");
+  resultEl.innerHTML = "";
+}
+
+function startStatusSequence() {
+  clearStatusTimers();
+  setStatus("Fetching article from Wikipedia…", "info");
+  statusTimers.push(
+    setTimeout(() => setStatus("Analyzing article content…", "info"), 2000)
+  );
+  statusTimers.push(
+    setTimeout(() => setStatus("Generating rewritten text…", "info"), 4000)
+  );
+}
+
+function clearStatusTimers() {
+  statusTimers.forEach((timer) => clearTimeout(timer));
+  statusTimers = [];
+}
+
+function advanceToGenerationPhase() {
+  if (hasReceivedContent) return;
+  hasReceivedContent = true;
+  clearStatusTimers();
+  setStatus("Generating rewritten text…", "info");
+}
+
+function updateReadingTime(markdown) {
+  if (!readingTimeEl) return;
+  const words = countWords(markdown);
+  if (!words) {
+    readingTimeEl.hidden = true;
+    readingTimeEl.textContent = "~0 min read";
+    return;
+  }
+  const minutes = Math.max(1, Math.ceil(words / 225));
+  readingTimeEl.hidden = false;
+  readingTimeEl.textContent = `~${minutes} min read`;
+}
+
+function countWords(markdown) {
+  if (!markdown) return 0;
+  const text = markdown
+    .replace(/`{1,3}[^`]*`{1,3}/g, " ")
+    .replace(/[>*_#\-[\]]/g, " ")
+    .replace(/https?:\/\/\S+/g, " ");
+  const parts = text.trim().split(/\s+/);
+  return parts.filter(Boolean).length;
+}
+
+function generateTableOfContents() {
+  const existing = resultEl.querySelector(".toc");
+  if (existing) {
+    existing.remove();
+  }
+
+  const headings = Array.from(resultEl.querySelectorAll("h2, h3"));
+  if (!headings.length) return;
+
+  const items = headings
+    .map((heading, index) => {
+      const text = heading.textContent?.trim();
+      if (!text) return null;
+      const level = heading.tagName.toLowerCase();
+      const id = heading.id || `section-${index}`;
+      heading.id = id;
+      return { id, text, level };
+    })
+    .filter(Boolean);
+
+  if (items.length < 2) return;
+
+  const toc = document.createElement("nav");
+  toc.className = "toc";
+  const headingEl = document.createElement("strong");
+  headingEl.textContent = "Table of contents";
+  toc.appendChild(headingEl);
+
+  const list = document.createElement("ol");
+  items.forEach((item) => {
+    const li = document.createElement("li");
+    li.classList.add(`toc-level-${item.level}`);
+    const link = document.createElement("a");
+    link.href = `#${item.id}`;
+    link.textContent = item.text;
+    li.appendChild(link);
+    list.appendChild(li);
+  });
+
+  toc.appendChild(list);
+  resultEl.prepend(toc);
+}
+
+function renderHighlightList(title, entries) {
+  const items = entries
+    .map(({ id, text }) => `<li data-highlight-id="${id}" tabindex="0">${text}</li>`)
+    .join("");
+  return `<h3>${title}</h3><ul>${items}</ul>`;
+}
+
+function applyHighlights(entries) {
+  if (!entries?.length) return;
+  const applied = new Set();
+  entries.forEach(({ id, text }) => {
+    if (wrapHighlightText(resultEl, text, id)) {
+      applied.add(id);
+    }
+  });
+
+  entries.forEach(({ id }) => {
+    if (applied.has(id)) return;
+    const item = document.querySelector(`[data-highlight-id="${id}"]`);
+    if (item) {
+      item.removeAttribute("data-highlight-id");
+      item.removeAttribute("tabindex");
+    }
+  });
+}
+
+function wrapHighlightText(root, phrase, id) {
+  if (!root || !phrase) return false;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!node?.textContent) continue;
+    const parentElement = node.parentElement;
+    if (parentElement && parentElement.closest(".toc")) {
+      continue;
+    }
+    const index = node.textContent.indexOf(phrase);
+    if (index === -1) continue;
+
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + phrase.length);
+    const span = document.createElement("span");
+    span.className = "highlight-target";
+    span.id = id;
+    try {
+      range.surroundContents(span);
+      return true;
+    } catch (error) {
+      console.warn("Failed to apply highlight", error);
+      return false;
+    }
+  }
+  return false;
+}
+
+function handleHighlightEnter(event) {
+  const item = event.target.closest("li[data-highlight-id]");
+  if (!item) return;
+  activateHighlight(item.dataset.highlightId);
+}
+
+function handleHighlightLeave(event) {
+  const item = event.target.closest("li[data-highlight-id]");
+  if (!item) return;
+  deactivateHighlight(item.dataset.highlightId);
+}
+
+function handleHighlightClick(event) {
+  const item = event.target.closest("li[data-highlight-id]");
+  if (!item) return;
+  const { highlightId } = item.dataset;
+  const target = document.getElementById(highlightId);
+  if (!target) return;
+  activateHighlight(highlightId);
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => deactivateHighlight(highlightId), 1200);
+}
+
+function activateHighlight(id) {
+  if (!id) return;
+  const target = document.getElementById(id);
+  if (target) {
+    target.classList.add("highlight");
+  }
+}
+
+function deactivateHighlight(id) {
+  if (!id) return;
+  const target = document.getElementById(id);
+  if (target) {
+    target.classList.remove("highlight");
+  }
+}
