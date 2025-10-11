@@ -229,15 +229,16 @@ async function handleSubmit(event) {
   resultEl.classList.remove("streaming");
 
   const stream = streamToggle.checked;
+  const settings = gatherSettings();
   const controller = new AbortController();
   activeController = controller;
 
   try {
     if (stream) {
       resultEl.classList.add("streaming");
-      await streamRequest({ url, signal: controller.signal });
+      await streamRequest({ url, settings, signal: controller.signal });
     } else {
-      await standardRequest({ url, signal: controller.signal });
+      await standardRequest({ url, settings, signal: controller.signal });
     }
     setStatus("Rewriting complete", "success");
   } catch (error) {
@@ -256,42 +257,17 @@ async function handleSubmit(event) {
   }
 }
 
-async function standardRequest({ url, signal }) {
-  const response = await fetch("/api/grokify", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url,
-      stream: false,
-      settings: gatherSettings(),
-    }),
-    signal,
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(error.error || "Failed to rewrite article");
-  }
-
-  const data = await response.json();
+async function standardRequest({ url, settings, signal }) {
+  const response = await makeGrokifyRequest({ url, settings, stream: false, signal });
+  const data = await parseJsonResponse(response);
   renderArticle(data);
 }
 
-async function streamRequest({ url, signal }) {
-  const response = await fetch("/api/grokify", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url,
-      stream: true,
-      settings: gatherSettings(),
-    }),
-    signal,
-  });
+async function streamRequest({ url, settings, signal }) {
+  const response = await makeGrokifyRequest({ url, settings, stream: true, signal });
 
-  if (!response.ok || !response.body) {
-    const error = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(error.error || "Failed to stream article");
+  if (!response.body) {
+    throw new Error("Streaming is not supported in this browser.");
   }
 
   const reader = response.body.getReader();
@@ -370,6 +346,46 @@ async function streamRequest({ url, signal }) {
   }
   if (toolResults?.length) {
     renderToolResults(toolResults);
+  }
+}
+
+async function makeGrokifyRequest({ url, settings, stream, signal }) {
+  let response;
+  try {
+    response = await fetch("/api/grokify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, stream, settings }),
+      signal,
+    });
+  } catch (error) {
+    throw new Error("Network error while contacting Grokipedia.");
+  }
+
+  if (!response.ok) {
+    const payload = await safeJson(response);
+    const message = payload?.error || `${response.status} ${response.statusText}`;
+    throw new Error(message || "Failed to reach Grokipedia backend.");
+  }
+
+  return response;
+}
+
+async function parseJsonResponse(response) {
+  const payload = await safeJson(response);
+  if (!payload) {
+    throw new Error("Received empty response from server.");
+  }
+  return payload;
+}
+
+async function safeJson(response) {
+  if (!response) return null;
+  try {
+    const clone = response.clone();
+    return await clone.json();
+  } catch (error) {
+    return null;
   }
 }
 
@@ -529,8 +545,11 @@ function maybeRenderStructured(content) {
 }
 
 function renderMarkdown(markdown) {
-  const html = markdown ? marked.parse(markdown) : "";
-  resultEl.innerHTML = html;
+  const rawHtml = markdown ? marked.parse(markdown) : "";
+  const sanitized = window.DOMPurify
+    ? DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } })
+    : rawHtml;
+  resultEl.innerHTML = sanitized;
 }
 
 function setStatus(message, type = "") {

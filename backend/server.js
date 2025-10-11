@@ -12,10 +12,27 @@ const {
 const masterPrompt = require("./constants/masterPrompt");
 const { logRequest } = require("./utils/logger");
 const { hashString } = require("./utils/hash");
+const { sanitizeWikipediaUrl } = require("./utils/validation");
 
 dotenv.config();
 
-const MIDDLE_OUT_THRESHOLD = Number(process.env.MIDDLE_OUT_THRESHOLD || 20000);
+const MIDDLE_OUT_THRESHOLD = (() => {
+  const raw = process.env.MIDDLE_OUT_THRESHOLD;
+  if (!raw) {
+    console.warn(
+      "MIDDLE_OUT_THRESHOLD is not defined in environment. Defaulting to 20000."
+    );
+    return 20000;
+  }
+  const value = Number(raw);
+  if (Number.isNaN(value) || value <= 0) {
+    console.warn(
+      "MIDDLE_OUT_THRESHOLD environment variable is invalid. Defaulting to 20000."
+    );
+    return 20000;
+  }
+  return value;
+})();
 const RATE_LIMIT_WINDOW_MINUTES = Number(
   process.env.RATE_LIMIT_WINDOW_MINUTES || 1
 );
@@ -290,14 +307,12 @@ app.post("/api/grokify", async (req, res) => {
     }
 
     let parsedUrl;
+    let sanitizedUrl;
     try {
-      parsedUrl = new URL(url);
+      sanitizedUrl = sanitizeWikipediaUrl(url);
+      parsedUrl = new URL(sanitizedUrl);
     } catch (error) {
-      return res.status(400).json({ error: "Invalid URL" });
-    }
-
-    if (!/wikipedia\.org$/i.test(parsedUrl.hostname)) {
-      return res.status(400).json({ error: "URL must be a Wikipedia article" });
+      return res.status(400).json({ error: error.message || "Invalid URL" });
     }
 
     const firecrawlKey = process.env.FIRECRAWL_API_KEY;
@@ -393,13 +408,23 @@ app.post("/api/grokify", async (req, res) => {
 
         const stream = new PassThrough();
         stream.pipe(res);
-
-        for await (const chunk of body) {
-          stream.write(chunk);
+        let streamError;
+        try {
+          for await (const chunk of body) {
+            stream.write(chunk);
+          }
+        } catch (chunkError) {
+          streamError = chunkError;
+          stream.write(
+            `data: ${JSON.stringify({ error: "Streaming interrupted" })}\n\n`
+          );
+        } finally {
+          stream.write("data: [DONE]\n\n");
+          stream.end();
         }
-
-        stream.write("data: [DONE]\n\n");
-        stream.end();
+        if (streamError) {
+          console.error("Streaming loop error", streamError);
+        }
         return;
       } catch (error) {
         if (controller.signal.aborted) {

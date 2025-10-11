@@ -31,6 +31,18 @@ beforeEach(() => {
   process.env.MIDDLE_OUT_THRESHOLD = "50";
 });
 
+let consoleErrorSpy;
+
+beforeAll(() => {
+  consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterAll(() => {
+  if (consoleErrorSpy) {
+    consoleErrorSpy.mockRestore();
+  }
+});
+
 describe("POST /api/grokify", () => {
   test("returns rewritten content", async () => {
     fetchArticleMarkdown.mockResolvedValue("# Title\nContent");
@@ -53,6 +65,20 @@ describe("POST /api/grokify", () => {
     await request(app)
       .post("/api/grokify")
       .send({ url: "https://example.com/not-wiki" })
+      .expect(400);
+  });
+
+  test("rejects missing URL", async () => {
+    await request(app)
+      .post("/api/grokify")
+      .send({})
+      .expect(400, { error: "Missing url in request body" });
+  });
+
+  test("rejects URL with unsupported protocol", async () => {
+    await request(app)
+      .post("/api/grokify")
+      .send({ url: "ftp://en.wikipedia.org/wiki/Test" })
       .expect(400);
   });
 
@@ -157,5 +183,57 @@ describe("POST /api/grokify", () => {
     const response = await requestPromise.expect(200);
     expect(response.headers["content-type"]).toContain("text/event-stream");
     expect(response.text).toContain("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}");
+  });
+
+  test("handles streaming error gracefully", async () => {
+    fetchArticleMarkdown.mockResolvedValue("# Heading\nBody");
+    const stream = new PassThrough();
+    stream.on("error", () => {});
+    streamArticle.mockResolvedValue({ body: stream });
+
+    const requestPromise = request(app)
+      .post("/api/grokify")
+      .send({
+        url: "https://en.wikipedia.org/wiki/Test",
+        stream: true,
+      })
+      .expect(200);
+
+    stream.write('data: {"choices":[{"delta":{"content":"Hi"}}]}' + "\n\n");
+    stream.destroy(new Error("boom"));
+
+    const response = await requestPromise;
+    expect(response.text).toContain('data: {"error":"Streaming interrupted"}');
+  });
+
+  test("returns server error when Firecrawl fails", async () => {
+    fetchArticleMarkdown.mockRejectedValue(new Error("Firecrawl unavailable"));
+
+    const response = await request(app)
+      .post("/api/grokify")
+      .send({ url: "https://en.wikipedia.org/wiki/Test" })
+      .expect(500);
+
+    expect(response.body.error).toBe("Firecrawl unavailable");
+  });
+
+  test("falls back when structured payload is not JSON", async () => {
+    fetchArticleMarkdown.mockResolvedValue("# Heading\nBody");
+    rewriteArticle.mockResolvedValue({
+      content: "Not JSON",
+      usage: { total_tokens: 1 },
+      annotations: [],
+    });
+
+    const response = await request(app)
+      .post("/api/grokify")
+      .send({
+        url: "https://en.wikipedia.org/wiki/Test",
+        settings: { structuredOutput: { enabled: true } },
+      })
+      .expect(200);
+
+    expect(response.body.structured).toBeNull();
+    expect(response.body.content).toBe("Not JSON");
   });
 });
