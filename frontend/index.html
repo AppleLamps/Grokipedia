@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Grokipedia</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>Grokipedia</h1>
+      <form id="grokify-form">
+        <label for="url">Wikipedia Article URL</label>
+        <input
+          id="url"
+          name="url"
+          type="url"
+          placeholder="https://en.wikipedia.org/wiki/Example"
+          required
+        />
+        <small id="url-hint" class="hint"
+          >Paste any Wikipedia article. Need inspiration?
+          <button type="button" id="sample-button" class="linklike">
+            Try Elon Musk
+          </button></small
+        >
+        <small id="url-error" class="input-error" aria-live="polite"></small>
+        <div class="actions">
+          <button type="submit" id="submit-btn">Grokify</button>
+          <button type="button" id="cancel-btn" class="secondary">Cancel</button>
+        </div>
+
+        <details class="advanced" id="advanced-settings">
+          <summary>Advanced settings</summary>
+          <div class="advanced-grid">
+            <section class="advanced-section">
+              <header>Output</header>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="stream-toggle" />
+                  <span>Stream response</span>
+                </label>
+                <p class="hint">Show partial output as the model writes.</p>
+              </div>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="cache-toggle" />
+                  <span>Enable prompt caching</span>
+                </label>
+                <p class="hint">Reuse the master prompt on providers that support it.</p>
+              </div>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="middleout-toggle" checked />
+                  <span>Auto middle-out compression</span>
+                </label>
+                <p class="hint">Automatically trim long articles from the centre if needed.</p>
+              </div>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="structured-toggle" />
+                  <span>Structured output mode</span>
+                </label>
+                <p class="hint">Request JSON containing biases and added context summaries.</p>
+              </div>
+
+              <div class="settings-row">
+                <label for="temperature">Temperature</label>
+                <input
+                  id="temperature"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="2"
+                  placeholder="1.0"
+                />
+              </div>
+              <div class="settings-row">
+                <label for="top-p">Top P</label>
+                <input
+                  id="top-p"
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  max="1"
+                  placeholder="1.0"
+                />
+              </div>
+              <div class="settings-row">
+                <label for="max-tokens">Max tokens</label>
+                <input
+                  id="max-tokens"
+                  type="number"
+                  min="256"
+                  step="64"
+                  placeholder="2048"
+                />
+              </div>
+            </section>
+
+            <section class="advanced-section">
+              <header>Verification</header>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="web-toggle" />
+                  <span>Augment with web search</span>
+                </label>
+                <p class="hint">Attach fresh citations using OpenRouter web plugins.</p>
+              </div>
+
+              <div class="settings-row dependent hidden" data-dependent="web-toggle">
+                <label for="web-max">Web search results</label>
+                <input
+                  id="web-max"
+                  type="number"
+                  min="1"
+                  max="10"
+                  step="1"
+                  placeholder="3"
+                />
+              </div>
+              <div class="settings-row dependent hidden" data-dependent="web-toggle">
+                <label for="web-engine">Web search engine</label>
+                <select id="web-engine">
+                  <option value="">Auto</option>
+                  <option value="native">Native</option>
+                  <option value="exa">Exa</option>
+                </select>
+              </div>
+              <div class="settings-row dependent hidden" data-dependent="web-toggle">
+                <label for="web-mode">Web search mode</label>
+                <select id="web-mode">
+                  <option value="plugin">Plugin</option>
+                  <option value="online">Online model variant</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="advanced-section">
+              <header>Tools</header>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="tooling-toggle" />
+                  <span>Enable lookup tool</span>
+                </label>
+                <p class="hint">Allow the model to pull specific sections from the source.</p>
+              </div>
+            </section>
+          </div>
+        </details>
+      </form>
+      <p id="status" role="status"></p>
+
+      <section class="layout">
+        <article id="result" class="result" data-placeholder="Paste a URL to begin."></article>
+        <aside id="insights" class="insights">
+          <h2>Insights</h2>
+          <details id="metrics-panel" class="insight-panel" open>
+            <summary>Usage</summary>
+            <div id="metrics" class="metrics"></div>
+          </details>
+          <details id="biases-panel" class="insight-panel" open>
+            <summary>Bias corrections</summary>
+            <div id="biases" class="biases"></div>
+          </details>
+          <details id="context-panel" class="insight-panel" open>
+            <summary>Added context & notes</summary>
+            <div id="context" class="context"></div>
+          </details>
+          <details id="tools-panel" class="insight-panel">
+            <summary>Tool activity</summary>
+            <div id="tools" class="tools"></div>
+          </details>
+          <details id="citations-panel" class="insight-panel" open>
+            <summary>Citations</summary>
+            <div id="citations" class="citations"></div>
+          </details>
+        </aside>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="main.js" defer></script>
+  </body>
+</html>
