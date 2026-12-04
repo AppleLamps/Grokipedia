@@ -251,10 +251,19 @@ loadApiConfig();
 updateSliderOutput(temperatureInput, temperatureValue);
 updateSliderOutput(topPInput, topPValue);
 
+function syncComposerSubmit() {
+  if (!submitBtn || !urlInput) return;
+  const value = urlInput.value.trim();
+  const valid = Boolean(value) && isValidArticleUrl(value);
+  submitBtn.disabled = !valid;
+}
+
 if (sampleButton) {
   sampleButton.addEventListener("click", () => {
     urlInput.value = "https://en.wikipedia.org/wiki/Elon_Musk";
     urlInput.focus();
+    syncComposerSubmit();
+    showUrlError("");
   });
 }
 
@@ -262,6 +271,8 @@ if (sampleGrokButton) {
   sampleGrokButton.addEventListener("click", () => {
     urlInput.value = "https://grokipedia.com/page/United_States";
     urlInput.focus();
+    syncComposerSubmit();
+    showUrlError("");
   });
 }
 
@@ -378,6 +389,11 @@ async function handleSubmit(event) {
   }
 
   showUrlError("");
+
+  document.getElementById("workspace")?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
 
   resetInsights();
   setResult("");
@@ -812,13 +828,16 @@ function setResult(html) {
 }
 
 function setLoading(isLoading) {
-  submitBtn.disabled = isLoading;
   cancelBtn.disabled = !isLoading;
   form.querySelectorAll("input, select, button").forEach((element) => {
-    if (element === cancelBtn) return;
+    if (element === cancelBtn || element === submitBtn) return;
     element.disabled = isLoading;
   });
-  cancelBtn.disabled = !isLoading;
+  if (isLoading) {
+    submitBtn.disabled = true;
+  } else {
+    syncComposerSubmit();
+  }
 }
 
 cancelBtn.addEventListener("click", () => {
@@ -842,7 +861,10 @@ urlInput.addEventListener("input", () => {
   if (!urlInput.value.trim()) {
     showUrlError("");
   }
+  syncComposerSubmit();
 });
+
+syncComposerSubmit();
 
 form.addEventListener("submit", handleSubmit);
 
