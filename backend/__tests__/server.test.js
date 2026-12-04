@@ -5,7 +5,7 @@ process.env.RATE_LIMIT_WINDOW_MINUTES = "1";
 const request = require("supertest");
 const { PassThrough } = require("stream");
 
-jest.mock("../services/firecrawl");
+jest.mock("../services/article");
 jest.mock("../services/openrouter", () => {
   const actual = jest.requireActual("../services/openrouter");
   return {
@@ -15,7 +15,10 @@ jest.mock("../services/openrouter", () => {
   };
 });
 
-const { fetchArticleMarkdown } = require("../services/firecrawl");
+const {
+  fetchSourceMarkdown,
+  fetchLiveGrokipediaMarkdown,
+} = require("../services/article");
 const {
   rewriteArticle,
   streamArticle,
@@ -29,6 +32,7 @@ beforeEach(() => {
   process.env.FIRECRAWL_API_KEY = "test-firecrawl";
   process.env.OPENROUTER_API_KEY = "test-openrouter";
   process.env.MIDDLE_OUT_THRESHOLD = "50";
+  fetchLiveGrokipediaMarkdown.mockResolvedValue(null);
 });
 
 let consoleErrorSpy;
@@ -43,9 +47,18 @@ afterAll(() => {
   }
 });
 
+describe("GET /api/config", () => {
+  test("returns model list", async () => {
+    const response = await request(app).get("/api/config").expect(200);
+    expect(response.body.defaultModel).toBe("x-ai/grok-4.7");
+    expect(Array.isArray(response.body.models)).toBe(true);
+    expect(response.body.models.length).toBeGreaterThan(0);
+  });
+});
+
 describe("POST /api/grokify", () => {
   test("returns rewritten content", async () => {
-    fetchArticleMarkdown.mockResolvedValue("# Title\nContent");
+    fetchSourceMarkdown.mockResolvedValue("# Title\nContent");
     rewriteArticle.mockResolvedValue({
       content: "Rewritten",
       usage: { total_tokens: 100 },
@@ -69,6 +82,50 @@ describe("POST /api/grokify", () => {
       .expect(400);
   });
 
+  test("accepts Grokipedia URLs", async () => {
+    fetchSourceMarkdown.mockResolvedValue("# Grok\nLive article");
+    rewriteArticle.mockResolvedValue({
+      content: "Refined",
+      usage: {},
+      annotations: [],
+    });
+
+    const response = await request(app)
+      .post("/api/grokify")
+      .send({ url: "https://grokipedia.com/page/Elon_Musk" })
+      .expect(200);
+
+    expect(response.body.source).toBe("grokipedia");
+    expect(response.body.content).toBe("Refined");
+  });
+
+  test("fetches live Grokipedia article when compareGrokipedia is enabled", async () => {
+    fetchSourceMarkdown.mockResolvedValue("# Wiki\nFrom Wikipedia");
+    fetchLiveGrokipediaMarkdown.mockResolvedValue({
+      url: "https://grokipedia.com/page/Test",
+      markdown: "# Live\nFrom Grokipedia",
+    });
+    rewriteArticle.mockResolvedValue({
+      content: "Rewritten",
+      usage: {},
+      annotations: [],
+    });
+
+    const response = await request(app)
+      .post("/api/grokify")
+      .send({
+        url: "https://en.wikipedia.org/wiki/Test",
+        settings: { compareGrokipedia: true },
+      })
+      .expect(200);
+
+    expect(fetchLiveGrokipediaMarkdown).toHaveBeenCalledWith(
+      "Test",
+      "test-firecrawl"
+    );
+    expect(response.body.grokipediaLive?.markdown).toContain("From Grokipedia");
+  });
+
   test("rejects missing URL", async () => {
     await request(app)
       .post("/api/grokify")
@@ -84,7 +141,7 @@ describe("POST /api/grokify", () => {
   });
 
   test("enables structured output", async () => {
-    fetchArticleMarkdown.mockResolvedValue("# Heading\nContent");
+    fetchSourceMarkdown.mockResolvedValue("# Heading\nContent");
     const structuredPayload = {
       rewritten_markdown: "**Structured**",
       flagged_biases: ["Bias"],
@@ -114,7 +171,7 @@ describe("POST /api/grokify", () => {
 
   test("adds middle-out transform automatically", async () => {
     const largeMarkdown = "# Heading\n" + "A".repeat(200);
-    fetchArticleMarkdown.mockResolvedValue(largeMarkdown);
+    fetchSourceMarkdown.mockResolvedValue(largeMarkdown);
     rewriteArticle.mockResolvedValue({
       content: "Result",
       usage: {},
@@ -132,7 +189,7 @@ describe("POST /api/grokify", () => {
 
   test("handles tool call follow-up", async () => {
     const markdown = "# Overview\nIntro\n## History\nDetails";
-    fetchArticleMarkdown.mockResolvedValue(markdown);
+    fetchSourceMarkdown.mockResolvedValue(markdown);
 
     const toolCall = {
       id: "call-1",
@@ -168,7 +225,7 @@ describe("POST /api/grokify", () => {
   });
 
   test("streams SSE payload", async () => {
-    fetchArticleMarkdown.mockResolvedValue("# Heading\nBody");
+    fetchSourceMarkdown.mockResolvedValue("# Heading\nBody");
     const stream = new PassThrough();
     streamArticle.mockResolvedValue({ body: stream });
 
@@ -188,7 +245,7 @@ describe("POST /api/grokify", () => {
   });
 
   test("handles streaming error gracefully", async () => {
-    fetchArticleMarkdown.mockResolvedValue("# Heading\nBody");
+    fetchSourceMarkdown.mockResolvedValue("# Heading\nBody");
     const stream = new PassThrough();
     stream.on("error", () => {});
     streamArticle.mockResolvedValue({ body: stream });
@@ -209,7 +266,7 @@ describe("POST /api/grokify", () => {
   });
 
   test("returns server error when Firecrawl fails", async () => {
-    fetchArticleMarkdown.mockRejectedValue(new Error("Firecrawl unavailable"));
+    fetchSourceMarkdown.mockRejectedValue(new Error("Firecrawl unavailable"));
 
     const response = await request(app)
       .post("/api/grokify")
@@ -220,7 +277,7 @@ describe("POST /api/grokify", () => {
   });
 
   test("falls back when structured payload is not JSON", async () => {
-    fetchArticleMarkdown.mockResolvedValue("# Heading\nBody");
+    fetchSourceMarkdown.mockResolvedValue("# Heading\nBody");
     rewriteArticle.mockResolvedValue({
       content: "Not JSON",
       usage: { total_tokens: 1 },

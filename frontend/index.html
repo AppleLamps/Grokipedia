@@ -9,19 +9,28 @@
   <body>
     <main class="container">
       <h1>Grokipedia</h1>
+      <p class="lede">
+        Experiment with Grok-powered rewrites of Wikipedia articles or refinements of live
+        <a href="https://grokipedia.com" target="_blank" rel="noopener noreferrer">grokipedia.com</a>
+        pages.
+      </p>
       <form id="grokify-form">
-        <label for="url">Wikipedia Article URL</label>
+        <label for="url">Article URL</label>
         <input
           id="url"
           name="url"
           type="url"
-          placeholder="https://en.wikipedia.org/wiki/Example"
+          placeholder="https://en.wikipedia.org/wiki/Example or https://grokipedia.com/page/Example"
           required
         />
         <small id="url-hint" class="hint"
-          >Paste any Wikipedia article. Need inspiration?
+          >Wikipedia or Grokipedia. Samples:
           <button type="button" id="sample-button" class="linklike">
-            Try Elon Musk
+            Wikipedia — Elon Musk
+          </button>
+          ·
+          <button type="button" id="sample-grok-button" class="linklike">
+            Grokipedia — United States
           </button></small
         >
         <small id="url-error" class="input-error" aria-live="polite"></small>
@@ -112,6 +121,24 @@
                   step="64"
                   placeholder="2048"
                 />
+              </div>
+              <div class="settings-row">
+                <label for="model-select">Grok model</label>
+                <select id="model-select" aria-describedby="model-hint">
+                  <option value="x-ai/grok-4.7">Grok 4.7 (recommended)</option>
+                  <option value="x-ai/grok-4-fast">Grok 4 Fast</option>
+                  <option value="x-ai/grok-4.20">Grok 4.20</option>
+                </select>
+                <p id="model-hint" class="hint">Loaded from the backend when available.</p>
+              </div>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input type="checkbox" id="compare-grok-toggle" />
+                  <span>Fetch live Grokipedia page</span>
+                </label>
+                <p class="hint">
+                  For Wikipedia URLs, also scrape the matching grokipedia.com page for comparison.
+                </p>
               </div>
             </section>
 
@@ -212,6 +239,10 @@
           <details id="citations-panel" class="insight-panel" open>
             <summary>Citations</summary>
             <div id="citations" class="citations"></div>
+          </details>
+          <details id="grokipedia-live-panel" class="insight-panel">
+            <summary>Live on Grokipedia</summary>
+            <div id="grokipedia-live" class="grokipedia-live"></div>
           </details>
         </aside>
       </section>

@@ -4,6 +4,7 @@ const fetch =
     import("node-fetch").then(({ default: fetch }) => fetch(...args)));
 
 const { hashString } = require("../utils/hash");
+const { resolveModel } = require("../constants/models");
 
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
@@ -63,7 +64,7 @@ function buildRequestBody({
   } = options;
 
   const body = {
-    model: model ?? "x-ai/grok-4-fast",
+    model: resolveModel(model),
     messages:
       messages ??
       buildMessages({
@@ -119,7 +120,7 @@ async function rewriteArticle(markdown, apiKey, prompt, options = {}) {
   } = options;
 
   const cacheKey = enablePromptCaching
-    ? hashString(`${model ?? "x-ai/grok-4-fast"}::${prompt}`)
+    ? hashString(`${resolveModel(model)}::${prompt}`)
     : undefined;
 
   const body = buildRequestBody({
@@ -207,7 +208,7 @@ async function streamArticle(markdown, apiKey, prompt, options = {}) {
   } = options;
 
   const cacheKey = enablePromptCaching
-    ? hashString(`${model ?? "x-ai/grok-4-fast"}::${prompt}`)
+    ? hashString(`${resolveModel(model)}::${prompt}`)
     : undefined;
 
   const body = buildRequestBody({

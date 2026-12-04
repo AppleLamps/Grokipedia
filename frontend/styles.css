@@ -28,8 +28,24 @@ body {
 h1 {
   font-size: 2rem;
   font-weight: 700;
-  margin-bottom: 1.5rem;
+  margin-bottom: 0.75rem;
   text-align: center;
+}
+
+.lede {
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  margin-bottom: 1.5rem;
+}
+
+.lede a {
+  color: #38bdf8;
+}
+
+.lede a:hover {
+  color: #7c3aed;
 }
 
 form {
@@ -751,6 +767,20 @@ input[type="range"]::-moz-range-thumb {
   margin-top: 0.5rem;
   padding-left: 1.25rem;
   list-style: disc;
+}
+
+.live-preview {
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 8px;
+  padding: 0.75rem;
+  max-height: 12rem;
+  overflow: auto;
+  margin-top: 0.5rem;
 }
 
 .empty-state {
