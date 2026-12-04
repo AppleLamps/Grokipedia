@@ -1,6 +1,6 @@
 # Grokipedia
 
-Grokipedia is a proof-of-concept app for experimenting with Grok-powered encyclopedia writing. It rewrites **Wikipedia** articles or refines existing **[grokipedia.com](https://grokipedia.com)** pages using OpenRouter (default model: `x-ai/grok-4.7`) while fetching source HTML through Firecrawl.
+Grokipedia is a proof-of-concept app for experimenting with Grok-powered encyclopedia writing. It rewrites **Wikipedia** articles or refines existing **[grokipedia.com](https://grokipedia.com)** pages using OpenRouter (default model: `x-ai/grok-4.3`) while fetching source HTML through Firecrawl.
 
 Since this project was last updated, xAI shipped Grokipedia as a live product (millions of articles, reader edits, and Grok-checked revisions). This repo now supports both Wikipedia and Grokipedia URLs, optional side-by-side fetch of the matching live Grokipedia page when you start from Wikipedia, and a selectable Grok model list served from `GET /api/config`.
 
@@ -17,7 +17,7 @@ Since this project was last updated, xAI shipped Grokipedia as a live product (m
 
 - **Dual sources:** Wikipedia rewrite mode and Grokipedia refinement mode.
 - **Live comparison:** Optional fetch of the matching grokipedia.com page when rewriting from Wikipedia.
-- **Model selection:** Grok 4.7 (default), Grok 4 Fast, and Grok 4.20 via advanced settings.
+- **Model selection:** Grok 4.3 (default), Grok 4.7, and Grok 4.20 via advanced settings.
 - **Prompt transformation:** Truth-seeking, bias-aware rewriting aligned with Grokipedia’s editorial goals.
 - **Usage telemetry:** Token counts, cost estimates, and cache savings when available.
 - **Streaming responses:** Optional SSE proxy for OpenRouter streaming output.
@@ -64,6 +64,13 @@ npm start
 
 Express listens on port `3000` by default.
 
+For local UI testing (serves `frontend/` on the same port as the API):
+
+```bash
+cd backend
+node dev-server.js
+```
+
 - `POST /api/grokify` — Rewrite / refine endpoint
 - `GET /api/config` — Default model and supported Grok model list
 - `GET /health` — Health check
@@ -81,7 +88,7 @@ Serve `frontend/` behind the same origin as the API (for example `npx serve fron
   "url": "https://en.wikipedia.org/wiki/Example",
   "stream": false,
   "settings": {
-    "model": "x-ai/grok-4.7",
+    "model": "x-ai/grok-4.3",
     "compareGrokipedia": true,
     "enablePromptCaching": false,
     "useMiddleOut": true,

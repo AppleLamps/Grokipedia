@@ -8,6 +8,26 @@ const { resolveModel } = require("../constants/models");
 
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
+function extractAssistantText(message) {
+  if (!message) {
+    return "";
+  }
+  const { content } = message;
+  if (typeof content === "string" && content.trim()) {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    const text = content
+      .filter((part) => part?.type === "text" && part.text)
+      .map((part) => part.text)
+      .join("");
+    if (text.trim()) {
+      return text;
+    }
+  }
+  return "";
+}
+
 function buildMessages({ prompt, markdown, enablePromptCaching, cacheKey }) {
   const messages = [];
 
@@ -164,10 +184,18 @@ async function rewriteArticle(markdown, apiKey, prompt, options = {}) {
 
   const result = await response.json();
   const message = result?.choices?.[0]?.message;
-  const content = message?.content;
+  const content = extractAssistantText(message);
 
   if (!content) {
-    throw new Error("OpenRouter response did not include completion content");
+    const reasoningTokens =
+      result?.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+    const hint =
+      reasoningTokens > 0
+        ? " The model spent the completion budget on reasoning; increase max_tokens (4096+ for Grok 4.7) or switch to Grok 4.3."
+        : "";
+    throw new Error(
+      `OpenRouter response did not include completion content.${hint}`
+    );
   }
   const toolCalls = message?.tool_calls;
 

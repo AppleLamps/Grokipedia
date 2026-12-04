@@ -50,7 +50,7 @@ afterAll(() => {
 describe("GET /api/config", () => {
   test("returns model list", async () => {
     const response = await request(app).get("/api/config").expect(200);
-    expect(response.body.defaultModel).toBe("x-ai/grok-4.7");
+    expect(response.body.defaultModel).toBe("x-ai/grok-4.3");
     expect(Array.isArray(response.body.models)).toBe(true);
     expect(response.body.models.length).toBeGreaterThan(0);
   });

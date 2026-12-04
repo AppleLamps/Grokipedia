@@ -1,20 +1,21 @@
-const DEFAULT_MODEL = "x-ai/grok-4.7";
+const DEFAULT_MODEL = "x-ai/grok-4.3";
 
 const SUPPORTED_MODELS = [
   {
-    id: "x-ai/grok-4.7",
-    label: "Grok 4.7 (recommended)",
-    description: "Flagship model for knowledge work and long-form writing.",
+    id: "x-ai/grok-4.3",
+    label: "Grok 4.3 (recommended)",
+    description: "Balanced speed and quality; works well with ~1–2k max tokens.",
   },
   {
-    id: "x-ai/grok-4-fast",
-    label: "Grok 4 Fast",
-    description: "Lower latency and cost; good for quick passes.",
+    id: "x-ai/grok-4.7",
+    label: "Grok 4.7",
+    description:
+      "Flagship model; uses many tokens on internal reasoning — prefer 4096+ max tokens.",
   },
   {
     id: "x-ai/grok-4.20",
     label: "Grok 4.20",
-    description: "Newer reasoning model when you want deeper analysis.",
+    description: "Latest reasoning-focused Grok when you want deeper analysis.",
   },
 ];
 
