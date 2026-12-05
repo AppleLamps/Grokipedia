@@ -3,16 +3,25 @@ const cors = require("cors");
 const dotenv = require("dotenv");
 const rateLimit = require("express-rate-limit");
 const { PassThrough } = require("stream");
-const { fetchArticleMarkdown } = require("./services/firecrawl");
+const {
+  fetchSourceMarkdown,
+  fetchLiveGrokipediaMarkdown,
+} = require("./services/article");
 const {
   rewriteArticle,
   streamArticle,
   buildMessages,
 } = require("./services/openrouter");
-const masterPrompt = require("./constants/masterPrompt");
+const { getMasterPrompt } = require("./constants/masterPrompt");
+const {
+  resolveModel,
+  SUPPORTED_MODELS,
+  DEFAULT_MODEL,
+} = require("./constants/models");
 const { logRequest } = require("./utils/logger");
 const { hashString } = require("./utils/hash");
-const { sanitizeWikipediaUrl } = require("./utils/validation");
+const { parseArticleUrl } = require("./utils/validation");
+const { grokipediaUrlForSlug } = require("./utils/articleSlug");
 
 dotenv.config();
 
@@ -43,7 +52,7 @@ const lookupSectionTool = {
   function: {
     name: "lookup_section",
     description:
-      "Retrieve a section of the original Wikipedia markdown by heading title or index.",
+      "Retrieve a section of the source article markdown by heading title or index.",
     parameters: {
       type: "object",
       properties: {
@@ -231,7 +240,7 @@ async function processToolCalls({
   }
 
   const cacheKey = enablePromptCaching
-    ? hashString(`${model ?? "x-ai/grok-4-fast"}::${prompt}`)
+    ? hashString(`${resolveModel(model)}::${prompt}`)
     : undefined;
 
   const messages = buildMessages({
@@ -306,11 +315,9 @@ app.post("/api/grokify", async (req, res) => {
       return res.status(400).json({ error: "Missing url in request body" });
     }
 
-    let parsedUrl;
-    let sanitizedUrl;
+    let articleMeta;
     try {
-      sanitizedUrl = sanitizeWikipediaUrl(url);
-      parsedUrl = new URL(sanitizedUrl);
+      articleMeta = parseArticleUrl(url);
     } catch (error) {
       return res.status(400).json({ error: error.message || "Invalid URL" });
     }
@@ -318,7 +325,9 @@ app.post("/api/grokify", async (req, res) => {
     const firecrawlKey = process.env.FIRECRAWL_API_KEY;
     const openrouterKey = process.env.OPENROUTER_API_KEY;
 
-    const markdown = await fetchArticleMarkdown(parsedUrl.href, firecrawlKey);
+    const masterPrompt = getMasterPrompt(articleMeta.source);
+
+    const markdown = await fetchSourceMarkdown(articleMeta.url, firecrawlKey);
 
     const {
       model,
@@ -331,6 +340,7 @@ app.post("/api/grokify", async (req, res) => {
       webSearch = {},
       structuredOutput = {},
       tooling = {},
+      compareGrokipedia = false,
     } = settings;
 
     const transformsToUse = Array.isArray(transforms) ? [...transforms] : [];
@@ -340,7 +350,19 @@ app.post("/api/grokify", async (req, res) => {
       transformsToUse.push("middle-out");
     }
 
-    let selectedModel = model || "x-ai/grok-4-fast";
+    let selectedModel = resolveModel(model);
+
+    let grokipediaLive = null;
+    if (
+      compareGrokipedia &&
+      articleMeta.source === "wikipedia" &&
+      articleMeta.slug
+    ) {
+      grokipediaLive = await fetchLiveGrokipediaMarkdown(
+        articleMeta.slug,
+        firecrawlKey
+      );
+    }
     const plugins = [];
 
     if (webSearch?.enabled) {
@@ -486,6 +508,10 @@ app.post("/api/grokify", async (req, res) => {
       transforms: transformsToUse,
       toolResults,
       original: markdown,
+      source: articleMeta.source,
+      slug: articleMeta.slug,
+      grokipediaPageUrl: grokipediaUrlForSlug(articleMeta.slug),
+      grokipediaLive,
     });
   } catch (error) {
     const message =
@@ -497,6 +523,13 @@ app.post("/api/grokify", async (req, res) => {
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+app.get("/api/config", (_req, res) => {
+  res.json({
+    defaultModel: DEFAULT_MODEL,
+    models: SUPPORTED_MODELS,
+  });
 });
 
 if (require.main === module) {

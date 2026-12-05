@@ -18,6 +18,11 @@ const diffToggle = document.getElementById("diff-toggle");
 const submitBtn = document.getElementById("submit-btn");
 const cancelBtn = document.getElementById("cancel-btn");
 const sampleButton = document.getElementById("sample-button");
+const sampleGrokButton = document.getElementById("sample-grok-button");
+const modelSelect = document.getElementById("model-select");
+const compareGrokToggle = document.getElementById("compare-grok-toggle");
+const grokipediaLiveEl = document.getElementById("grokipedia-live");
+const grokipediaLivePanel = document.getElementById("grokipedia-live-panel");
 const urlErrorEl = document.getElementById("url-error");
 const dependentGroups = document.querySelectorAll(".dependent");
 
@@ -54,6 +59,8 @@ let copyResetTimer = null;
 let currentMarkdown = "";
 let hasReceivedContent = false;
 let originalMarkdown = "";
+let grokipediaLiveMarkdown = "";
+let grokipediaLiveUrl = "";
 
 function resetInsights() {
   metricsEl.innerHTML = "<span class=\"empty-state\">Usage metrics will appear after a run.</span>";
@@ -61,6 +68,11 @@ function resetInsights() {
   contextEl.innerHTML = "<span class=\"empty-state\">Additional context will appear here.</span>";
   toolsEl.innerHTML = "<span class=\"empty-state\">Tool activity will appear here.</span>";
   citationsEl.innerHTML = "<span class=\"empty-state\">Citations will appear here.</span>";
+  if (grokipediaLiveEl) {
+    grokipediaLiveEl.innerHTML =
+      "<span class=\"empty-state\">Enable “Fetch live Grokipedia page” for Wikipedia URLs to compare with grokipedia.com.</span>";
+  }
+  if (grokipediaLivePanel) grokipediaLivePanel.open = false;
   if (metricsPanel) metricsPanel.open = true;
   if (biasesPanel) biasesPanel.open = true;
   if (contextPanel) contextPanel.open = true;
@@ -96,6 +108,8 @@ function persistSettings() {
     web_max: webMaxInput.value || "",
     web_engine: webEngineSelect.value,
     web_mode: webModeSelect.value,
+    model: modelSelect?.value || "",
+    compareGrokipedia: compareGrokToggle?.checked || false,
   };
 
   try {
@@ -141,6 +155,12 @@ function restoreSettings() {
     if (data.web_mode !== undefined) {
       webModeSelect.value = data.web_mode;
     }
+    if (modelSelect && data.model) {
+      modelSelect.value = data.model;
+    }
+    if (compareGrokToggle) {
+      compareGrokToggle.checked = Boolean(data.compareGrokipedia);
+    }
     updateSliderOutput(temperatureInput, temperatureValue);
     updateSliderOutput(topPInput, topPValue);
   } catch (error) {
@@ -158,7 +178,9 @@ function addSettingsListeners() {
     structuredToggle,
     webToggle,
     toolingToggle,
+    compareGrokToggle,
   ].forEach((toggle) => {
+    if (!toggle) return;
     toggle.addEventListener("change", () => {
       toggleDependentGroups();
       persistSettings();
@@ -175,23 +197,82 @@ function addSettingsListeners() {
     });
   });
 
-  [maxTokensInput, webMaxInput, webEngineSelect, webModeSelect].forEach(
+  [maxTokensInput, webMaxInput, webEngineSelect, webModeSelect, modelSelect].forEach(
     (control) => {
+      if (!control) return;
       control.addEventListener("input", persistSettings);
       control.addEventListener("change", persistSettings);
     }
   );
 }
 
+async function loadApiConfig() {
+  if (!modelSelect) return;
+  try {
+    const response = await fetch("/api/config");
+    if (!response.ok) return;
+    const config = await response.json();
+    if (!Array.isArray(config.models) || !config.models.length) return;
+
+    const previous = modelSelect.value;
+    modelSelect.innerHTML = "";
+    config.models.forEach((entry) => {
+      const option = document.createElement("option");
+      option.value = entry.id;
+      option.textContent = entry.label || entry.id;
+      modelSelect.appendChild(option);
+    });
+
+  const stored = localStorage.getItem(STORAGE_KEY);
+  let storedModel;
+  if (stored) {
+    try {
+      storedModel = JSON.parse(stored)?.model;
+    } catch {
+      storedModel = undefined;
+    }
+  }
+
+    if (storedModel && [...modelSelect.options].some((o) => o.value === storedModel)) {
+      modelSelect.value = storedModel;
+    } else if (config.defaultModel) {
+      modelSelect.value = config.defaultModel;
+    } else if (previous) {
+      modelSelect.value = previous;
+    }
+  } catch (error) {
+    console.warn("Unable to load API config", error);
+  }
+}
+
 restoreSettings();
 addSettingsListeners();
+loadApiConfig();
 updateSliderOutput(temperatureInput, temperatureValue);
 updateSliderOutput(topPInput, topPValue);
+
+function syncComposerSubmit() {
+  if (!submitBtn || !urlInput) return;
+  const value = urlInput.value.trim();
+  const valid = Boolean(value) && isValidArticleUrl(value);
+  submitBtn.disabled = !valid;
+}
 
 if (sampleButton) {
   sampleButton.addEventListener("click", () => {
     urlInput.value = "https://en.wikipedia.org/wiki/Elon_Musk";
     urlInput.focus();
+    syncComposerSubmit();
+    showUrlError("");
+  });
+}
+
+if (sampleGrokButton) {
+  sampleGrokButton.addEventListener("click", () => {
+    urlInput.value = "https://grokipedia.com/page/United_States";
+    urlInput.focus();
+    syncComposerSubmit();
+    showUrlError("");
   });
 }
 
@@ -234,7 +315,12 @@ function gatherSettings() {
     tooling: {
       enabled: toolingToggle.checked,
     },
+    compareGrokipedia: Boolean(compareGrokToggle?.checked),
   };
+
+  if (modelSelect?.value) {
+    settings.model = modelSelect.value;
+  }
 
   const temperature = parseSliderValue(temperatureInput);
   if (!Number.isNaN(temperature)) settings.temperature = temperature;
@@ -291,24 +377,31 @@ async function handleSubmit(event) {
 
   const url = urlInput.value.trim();
   if (!url) {
-    showUrlError("Please enter a Wikipedia URL.");
+    showUrlError("Please enter an article URL.");
     setStatus("", "info");
     return;
   }
 
-  if (!isValidWikipediaUrl(url)) {
-    showUrlError("URL must point to a Wikipedia article.");
+  if (!isValidArticleUrl(url)) {
+    showUrlError("URL must be a Wikipedia (/wiki/...) or Grokipedia (/page/...) article.");
     setStatus("", "info");
     return;
   }
 
   showUrlError("");
 
+  document.getElementById("workspace")?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+
   resetInsights();
   setResult("");
   delete resultEl.dataset.rawMarkdown;
   currentMarkdown = "";
   originalMarkdown = "";
+  grokipediaLiveMarkdown = "";
+  grokipediaLiveUrl = "";
   hasReceivedContent = false;
   setCopyAvailability(false);
   if (diffToggle) {
@@ -494,10 +587,16 @@ async function safeJson(response) {
   }
 }
 
-function isValidWikipediaUrl(value) {
+function isValidArticleUrl(value) {
   try {
     const parsed = new URL(value);
-    return /wikipedia\.org$/i.test(parsed.hostname);
+    if (/wikipedia\.org$/i.test(parsed.hostname)) {
+      return /^\/wiki\/.+/i.test(parsed.pathname);
+    }
+    if (/^(?:www\.)?grokipedia\.com$/i.test(parsed.hostname)) {
+      return /^\/page\/.+/i.test(parsed.pathname);
+    }
+    return false;
   } catch (error) {
     return false;
   }
@@ -541,6 +640,39 @@ function renderArticle(data) {
   if (data.toolResults?.length) {
     renderToolResults(data.toolResults);
   }
+  renderGrokipediaLive(data);
+}
+
+function renderGrokipediaLive(data) {
+  if (!grokipediaLiveEl) return;
+
+  const live = data?.grokipediaLive;
+  grokipediaLiveMarkdown = live?.markdown || "";
+  grokipediaLiveUrl =
+    live?.url || data?.grokipediaPageUrl || "";
+
+  if (!grokipediaLiveMarkdown) {
+    grokipediaLiveEl.innerHTML =
+      "<span class=\"empty-state\">No live Grokipedia article was found for this topic (or fetch was disabled).</span>";
+    if (grokipediaLivePanel) grokipediaLivePanel.open = false;
+    return;
+  }
+
+  const preview = grokipediaLiveMarkdown.trim().slice(0, 480);
+  const link = grokipediaLiveUrl
+    ? `<p><a href="${grokipediaLiveUrl}" target="_blank" rel="noopener noreferrer">Open on grokipedia.com</a></p>`
+    : "";
+  grokipediaLiveEl.innerHTML = `${link}<pre class="live-preview">${escapeHtml(preview)}${
+    grokipediaLiveMarkdown.length > 480 ? "…" : ""
+  }</pre><p class="hint">Live article text from grokipedia.com for side-by-side reference.</p>`;
+  if (grokipediaLivePanel) grokipediaLivePanel.open = true;
+}
+
+function escapeHtml(value) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 function renderStructured(structured) {
@@ -696,13 +828,16 @@ function setResult(html) {
 }
 
 function setLoading(isLoading) {
-  submitBtn.disabled = isLoading;
   cancelBtn.disabled = !isLoading;
   form.querySelectorAll("input, select, button").forEach((element) => {
-    if (element === cancelBtn) return;
+    if (element === cancelBtn || element === submitBtn) return;
     element.disabled = isLoading;
   });
-  cancelBtn.disabled = !isLoading;
+  if (isLoading) {
+    submitBtn.disabled = true;
+  } else {
+    syncComposerSubmit();
+  }
 }
 
 cancelBtn.addEventListener("click", () => {
@@ -726,7 +861,10 @@ urlInput.addEventListener("input", () => {
   if (!urlInput.value.trim()) {
     showUrlError("");
   }
+  syncComposerSubmit();
 });
+
+syncComposerSubmit();
 
 form.addEventListener("submit", handleSubmit);
 
@@ -829,7 +967,7 @@ function hideSkeleton() {
 
 function startStatusSequence() {
   clearStatusTimers();
-  setStatus("Fetching article from Wikipedia…", "info");
+  setStatus("Fetching article…", "info");
   statusTimers.push(
     setTimeout(() => setStatus("Analyzing article content…", "info"), 2000)
   );

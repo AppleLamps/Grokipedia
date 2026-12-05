@@ -5,10 +5,12 @@ const fetch =
 
 const FIRECRAWL_ENDPOINT = "https://api.firecrawl.dev/v2/scrape";
 
-async function fetchArticleMarkdown(url, apiKey) {
+async function fetchArticleMarkdown(url, apiKey, options = {}) {
   if (!apiKey) {
     throw new Error("Missing Firecrawl API key");
   }
+
+  const { onlyMainContent = true, timeout = 90000 } = options;
 
   const response = await fetch(FIRECRAWL_ENDPOINT, {
     method: "POST",
@@ -18,8 +20,9 @@ async function fetchArticleMarkdown(url, apiKey) {
     },
     body: JSON.stringify({
       url,
-      pageOptions: { onlyMainContent: true },
       formats: ["markdown"],
+      onlyMainContent,
+      timeout,
     }),
   });
 
@@ -31,6 +34,11 @@ async function fetchArticleMarkdown(url, apiKey) {
   }
 
   const result = await response.json();
+
+  if (result?.success === false) {
+    throw new Error(result.error || "Firecrawl scrape failed");
+  }
+
   const markdown = result?.data?.markdown;
 
   if (!markdown) {
